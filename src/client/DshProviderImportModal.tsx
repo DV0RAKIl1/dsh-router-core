@@ -91,9 +91,14 @@ export function DshProviderImportModal({ onClose, onImported }: DshProviderImpor
         body: JSON.stringify({ provider: chosen.provider, base: baseDraft }),
         cache: 'no-store',
       })
-      const data = await response.json() as { ok: boolean; error?: string }
+      const data = await response.json() as { ok: boolean; error?: string; runtime?: { state?: string; note?: string } }
       if (!response.ok || !data.ok) throw new Error(data.error ?? '添加供应商失败。')
-      onImported(`已添加 ${chosen.name}。重启 DSH Web 后生效，随后在供应商详情中添加 API key。`)
+      const runtime = data.runtime
+      // 只有「有别的实现但不认 responsesOnly」和「写入失败」两种状态需要用户动手，其余不必打扰。
+      const runtimeNote = runtime?.state === 'existing-bundle' || runtime?.state === 'failed'
+        ? ` ${runtime.note ?? ''}`
+        : ''
+      onImported(`已添加 ${chosen.name}。重启 DSH Web 后生效，随后在供应商详情中添加 API key。${runtimeNote}`)
       onClose()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '添加供应商失败。')

@@ -57,6 +57,7 @@ import {
   supplierEntryFor,
 } from './suppliers/dsh-provider-import.ts'
 import { listProviderEntries, updateProviderBase } from './suppliers/provider-config.ts'
+import { ensureResponsesRuntime } from './suppliers/runtime-installer.ts'
 
 /**
  * Plugin identity for cordis.yml rows — 必须与 package.json 的 name 一致。
@@ -708,7 +709,9 @@ export function apply(rawContext: unknown): void {
         return
       }
       await appendSupplierEntry(filePath, supplierEntryFor(selected, baseOverride))
-      writeJson(res, 201, { ok: true })
+      // 导入出来的条目带 responsesOnly，得有个认它的运行时；缺了就顺手落一份（绝不覆盖已有实现）。
+      const runtime = await ensureResponsesRuntime(profileDirOf(ctx.baseUrl))
+      writeJson(res, 201, { ok: true, runtime: { state: runtime.state, note: runtime.note ?? '' } })
     } catch (error) {
       if ((error as Error).name === 'SupplierAlreadyExistsError') {
         writeJson(res, 409, { ok: false, error: '该供应商已添加。' })

@@ -486,3 +486,13 @@ DeepSeek 示例每次 `listModels` 调用都会请求 `/v1/models`，而不是�
 
 存了供应商 id 就不需要问了:直接调那一个。查不到供应商(拼错/供应商没加载)
 直接失败,**不兜底遍历**——兜底会让拼错的 id 静默落到别的供应商上,更难查。
+
+## 通用运行时模板
+
+供应商页的「添加供应商」会把 DSH 模型设置里的自定义供应商追加进 `suppliers/providers.json`,
+条目带 `responsesOnly: true`(只走原生 Responses 直连,不做 completions 转译)。
+认这个标记的是一份供应商 bundle,必须和 `providers.json` 放在同一个 `suppliers/` 目录里。
+
+插件会自己检查这个目录:一个 `*.js` 都没有就落一份通用版;已有实现一律不动。
+想手工装或替换,整目录拷 [`examples/suppliers/runtime/`](../examples/suppliers/runtime/)
+(`providers.js` + `package.json`,后者内容就一行 `{"type": "module"}`),然后重启 `dsh web`。
