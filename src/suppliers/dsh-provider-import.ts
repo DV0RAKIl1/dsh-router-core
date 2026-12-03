@@ -120,14 +120,19 @@ export function dshProviderImportCandidates(
     if (models.length === 0) continue
 
     const supplierId = supplierIdFor(entry.provider)
+    // 「已添加」有两条来源:生成出来的 dsh-* id 撞上了,或者用户早就自己按名字配过
+    // 同一个供应商(比如手里这份配置里的 kris / rrx)。后者如果还当成可导入,导入完
+    // 就会多出第二个指向同一端点的供应商,面板上看着像重复配置。
+    const configuredAsProvider = configuredSupplierIds.has(entry.provider)
+    const alreadyAdded = configuredAsProvider || configuredSupplierIds.has(supplierId)
     candidates.push({
       provider: entry.provider,
       name: entry.displayName || entry.provider,
       supplierId,
       base: baseURL,
       models,
-      alreadyAdded: configuredSupplierIds.has(supplierId),
-      idConflict: !configuredSupplierIds.has(supplierId) && loadedSupplierIds.has(supplierId),
+      alreadyAdded,
+      idConflict: !alreadyAdded && loadedSupplierIds.has(supplierId),
     })
   }
   return candidates.sort((left, right) => left.name.localeCompare(right.name))

@@ -92,6 +92,11 @@ test('marks configured and loaded ID conflicts', () => {
   assert.equal(configured[0]?.alreadyAdded, true)
   const loaded = dshProviderImportCandidates(directory, descriptors(), new Set(), new Set(['dsh-acme-provider-3084129f43']))
   assert.equal(loaded[0]?.idConflict, true)
+  // 用户早就自己按名字配过同一个供应商时,也必须是「已添加」——否则导入完会多出一个
+  // 指向同一端点的重复供应商。
+  const handConfigured = dshProviderImportCandidates(directory, descriptors(), new Set(['Acme.Provider']), new Set())
+  assert.equal(handConfigured[0]?.alreadyAdded, true)
+  assert.equal(handConfigured[0]?.idConflict, false)
 })
 
 test('appends atomically while preserving unknown top-level config fields', async () => {
