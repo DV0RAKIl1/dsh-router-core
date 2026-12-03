@@ -1,6 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { readProviderConfig, writeProviderConfig } from './provider-config.ts'
 
 export interface ConfigurableDshProvider {
   provider: string
@@ -160,42 +161,13 @@ export function supplierEntryFor(
   }
 }
 
-let writeQueue: Promise<void> = Promise.resolve()
-
-/** Append without replacing user edits; serialize concurrent writes and rename atomically. */
-export function appendSupplierEntry(filePath: string, entry: SupplierConfigEntry): Promise<void> {
-  const operation = writeQueue.then(async () => {
-    let config: { version: number; providers: unknown[] }
-    try {
-      const parsed: unknown = JSON.parse(await readFile(filePath, 'utf8'))
-      if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.providers)) {
-        throw new Error('invalid provider config shape')
-      }
-      config = { ...parsed, version: 1, providers: parsed.providers } as { version: number; providers: unknown[] }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      config = { version: 1, providers: [] }
-    }
-
-    if (config.providers.some((provider) => isRecord(provider) && provider.id === entry.id)) {
-      const error = new Error('supplier already exists')
-      error.name = 'SupplierAlreadyExistsError'
-      throw error
-    }
-
-    const temporaryPath = join(dirname(filePath), `.providers-${randomUUID()}.tmp`)
-    try {
-      await writeFile(temporaryPath, `${JSON.stringify({ ...config, providers: [...config.providers, entry] }, null, 2)}\n`, {
-        encoding: 'utf8',
-        flag: 'wx',
-        mode: 0o600,
-      })
-      await rename(temporaryPath, filePath)
-    } catch (error) {
-      await unlink(temporaryPath).catch(() => undefined)
-      throw error
-    }
-  })
-  writeQueue = operation.then(() => undefined, () => undefined)
-  return operation
+/** Append without replacing user edits; serialized and atomic (see provider-config). */
+export async function appendSupplierEntry(filePath: string, entry: SupplierConfigEntry): Promise<void> {
+  const config = await readProviderConfig(filePath)
+  if (config.providers.some((provider) => isRecord(provider) && provider.id === entry.id)) {
+    const error = new Error('supplier already exists')
+    error.name = 'SupplierAlreadyExistsError'
+    throw error
+  }
+  await writeProviderConfig(filePath, { ...config, providers: [...config.providers, entry] })
 }

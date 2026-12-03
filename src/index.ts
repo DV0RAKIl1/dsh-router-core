@@ -56,6 +56,7 @@ import {
   normalizedEndpoint,
   supplierEntryFor,
 } from './suppliers/dsh-provider-import.ts'
+import { listProviderEntries, updateProviderBase } from './suppliers/provider-config.ts'
 
 /**
  * Plugin identity for cordis.yml rows — 必须与 package.json 的 name 一致。
@@ -715,6 +716,71 @@ export function apply(rawContext: unknown): void {
       }
       ctx.logger.warn(`[dsh-router] custom provider import failed: ${(error as Error).message}`)
       writeJson(res, 500, { ok: false, error: '写入供应商配置失败，请查看 DSH 日志。' })
+    }
+  })
+
+  route(`${ROUTER_API_BASE}/providers/config`, (_req, res) => {
+    // 只回 id / 名称 / base。providers.json 里可能还有插件作者不知道的字段，一律不回传。
+    listProviderEntries(join(profileDirOf(ctx.baseUrl), 'suppliers', 'providers.json'))
+      .then((providers) => writeJson(res, 200, { ok: true, providers }))
+      .catch((error) => {
+        ctx.logger.warn(`[dsh-router] provider config read failed: ${(error as Error).message}`)
+        writeJson(res, 500, { ok: false, error: '读取供应商配置失败，请查看 DSH 日志。' })
+      })
+  })
+
+  route(`${ROUTER_API_BASE}/providers/base`, async (req, res) => {
+    // 改 API 地址 = 只改一个供应商的 base，其余字段与其它供应商一律原样保留。
+    const origin = req.headers.origin
+    const host = req.headers.host
+    if (typeof origin !== 'string' || typeof host !== 'string') {
+      writeJson(res, 403, { ok: false, error: '请求来源校验失败。请从 DSH Web 页面重试。' })
+      return
+    }
+    try {
+      const parsedOrigin = new URL(origin)
+      if ((parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:')
+        || parsedOrigin.host.toLowerCase() !== host.toLowerCase()) {
+        writeJson(res, 403, { ok: false, error: '请求来源校验失败。请从 DSH Web 页面重试。' })
+        return
+      }
+    } catch {
+      writeJson(res, 403, { ok: false, error: '请求来源校验失败。请从 DSH Web 页面重试。' })
+      return
+    }
+    if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) {
+      writeJson(res, 415, { ok: false, error: '请求格式错误。' })
+      return
+    }
+
+    let body: { id?: unknown; base?: unknown }
+    try {
+      body = JSON.parse(await readBody(req, 4096)) as { id?: unknown; base?: unknown }
+    } catch {
+      writeJson(res, 400, { ok: false, error: '请求内容无效，请刷新页面后重试。' })
+      return
+    }
+    if (typeof body.id !== 'string' || body.id.length === 0 || body.id.length > 256
+      || typeof body.base !== 'string' || body.base.length === 0) {
+      writeJson(res, 400, { ok: false, error: 'API 地址无效，请使用 http(s) 地址。' })
+      return
+    }
+    const base = normalizedEndpoint(body.base)
+    if (base === undefined) {
+      writeJson(res, 400, { ok: false, error: 'API 地址无效，请使用 http(s) 地址。' })
+      return
+    }
+
+    try {
+      await updateProviderBase(join(profileDirOf(ctx.baseUrl), 'suppliers', 'providers.json'), body.id, base)
+      writeJson(res, 200, { ok: true, base })
+    } catch (error) {
+      if ((error as Error).name === 'SupplierNotFoundError') {
+        writeJson(res, 404, { ok: false, error: '该供应商尚未保存到此配置文件。' })
+        return
+      }
+      ctx.logger.warn(`[dsh-router] provider base update failed: ${(error as Error).message}`)
+      writeJson(res, 500, { ok: false, error: '保存 API 地址失败，请查看 DSH 日志。' })
     }
   })
 

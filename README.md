@@ -154,6 +154,20 @@ team 测试就是多个会话交错发请求。dsh-router 原生适配这个场�
     当前契约没有「查签到状态」的能力,要真状态得先给供应商契约加
     `checkinStatus?()`(升级路径写进 `CheckinCard.tsx` 头注释)。
 - **供应商** — 供应商卡片(内置 / 插件分组),点击进入详情:
+  - **添加供应商** — 把 DSH 设置 → 模型 里已经配好的自定义供应商直接搬进来:只列
+    `declared: true` 且 `api: openai-responses` 的那些(内置目录里的供应商不列,那是
+    插件自己的路由,搬过来只会打架)。导入时 API 地址**可以改**(填错的路径就在这里
+    纠正),写进 `suppliers/providers.json`,**只原生 Responses 直连,不做 completions
+    转译**——转译有损,所以不支持转译的供应商干脆不进这个列表。写入是追加 + 原子替换,
+    文件权限 `0600`,只动 id / 名称 / base 这三样,别的地方一个字不碰;
+    导入出来的条目带 `responsesOnly: true`,**运行时得认这个标记**:供应商的 `*.js`
+    在 profile 自己的 `suppliers/` 目录里(见 `docs/suppliers.md` 的加载顺序),那份
+    代码不在本包里 —— 如果你的运行时不认识 `responsesOnly`,导入只会把配置写好,
+    不会真跑起来;
+  - **编辑供应商** — 详情页的编辑弹窗里除了前缀,还能改 **API 地址**(保存后重启
+    `dsh web` 生效)。同样只改这一个字段:文件里插件不认识的字段、其它供应商整条,
+    全部原样保留;
+  - **链接池** — 账号列表(冷却/禁用/健康数/积分),支持删除;
   - **链接池** — 账号列表(冷却/禁用/健康数/积分),支持删除;
   - **加链接** — 按供应商能力弹出不同流程:URL 登录(生成链接 → 浏览器登录 → 回调)、
     API key 弹窗(填名字 + key)、轮询登录(登录后自动取凭证);
@@ -270,6 +284,10 @@ Anthropic 的工具调用(非流式 `tool_use` 与流式 `content_block_start` +
 | `/suppliers/:id/models`         | GET       | 模型 + 启用状态                                                        |
 | `/suppliers/:id/models/toggle`  | POST      | `{id, enabled}`                                                        |
 | `/suppliers/:id/models/test`     | POST      | `{id, uid?}` 测模型可用性;`uid` = 只测这个连接(不回退),省略则池内任选      |
+| `/providers/importable`       | GET       | 可导入的自定义供应商(DSH 模型设置里 `declared: true` 且原生 Responses 的),含 `alreadyAdded` / `idConflict` |
+| `/providers/import`           | POST      | `{provider, base?}` → 把上表选中的供应商追加进 `suppliers/providers.json`,返回 201 |
+| `/providers/config`           | GET       | 已配置供应商的 `id` / 名称 / API 地址(**不含 key**)                             |
+| `/providers/base`              | POST      | `{id, base}` → 只改这一个供应商的 API 地址;未知 id 返回 404                     |
 
 ## 供应商开关
 

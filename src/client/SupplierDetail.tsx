@@ -97,6 +97,9 @@ export function SupplierDetail({ supplier, accounts, statusLoading, onBack, onRe
   const [showAlias, setShowAlias] = useState(false)
   const [aliasDraft, setAliasDraft] = useState('')
   const [aliasError, setAliasError] = useState('')
+  const [configBase, setConfigBase] = useState<string | null>(null)
+  const [baseDraft, setBaseDraft] = useState('')
+  const [baseSaving, setBaseSaving] = useState(false)
   const [testingIds, setTestingIds] = useState<Set<string>>(() => new Set())
   const [testResults, setTestResults] = useState<Record<string, 'ok' | 'error'>>({})
   const [copiedModel, setCopiedModel] = useState<string | null>(null)
@@ -511,6 +514,46 @@ export function SupplierDetail({ supplier, accounts, statusLoading, onBack, onRe
     }
   }
 
+  // 面板本身不返回 API 地址，单独取一次已保存的 base（只回 id / 名称 / base）。
+  useEffect(() => {
+    let cancelled = false
+    fetch(`${ROUTER_API_BASE}/providers/config`, { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((data: { providers?: Array<{ id: string; base?: string }> }) => {
+        const base = data.providers?.find((entry) => entry.id === supplier.id)?.base
+        if (!cancelled && typeof base === 'string' && base !== '') setConfigBase(base)
+      })
+      .catch(() => { if (!cancelled) setConfigBase(null) })
+    return () => { cancelled = true }
+  }, [supplier.id])
+
+  const saveBase = async (): Promise<boolean> => {
+    const base = baseDraft.trim()
+    if (base === (configBase ?? '')) return true
+    setBaseSaving(true)
+    setAliasError('')
+    try {
+      const response = await fetch(`${ROUTER_API_BASE}/providers/base`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: supplier.id, base }),
+        cache: 'no-store',
+      })
+      const data = await response.json() as { ok: boolean; base?: string; error?: string }
+      if (data.ok && typeof data.base === 'string') {
+        setConfigBase(data.base)
+        return true
+      }
+      setAliasError(data.error ?? '保存 API 地址失败')
+      return false
+    } catch {
+      setAliasError('保存 API 地址失败，请稍后重试')
+      return false
+    } finally {
+      setBaseSaving(false)
+    }
+  }
+
   const saveAlias = async (): Promise<void> => {
     setBusy(true)
     setAliasError('')
@@ -585,7 +628,7 @@ export function SupplierDetail({ supplier, accounts, statusLoading, onBack, onRe
             </p>
           </div>
           {canEdit && (
-            <button type="button" className="dshr-iconBtn dshr-providerEdit" title="编辑供应商" onClick={() => { setAliasDraft(alias); setAliasError(''); setShowAlias(true) }}>
+            <button type="button" className="dshr-iconBtn dshr-providerEdit" title="编辑供应商" onClick={() => { setAliasDraft(alias); setBaseDraft(configBase ?? ''); setAliasError(''); setShowAlias(true) }}>
               <Icon d={I.edit} size={15} />
             </button>
           )}
@@ -886,12 +929,26 @@ export function SupplierDetail({ supplier, accounts, statusLoading, onBack, onRe
                 value={aliasDraft}
                 onChange={(e) => setAliasDraft(e.target.value)}
               />
+              <label className="dshr-fieldLabel">API 地址</label>
+              <p className="dshr-muted">供应商的接口根地址，改完保存后需要重启 DSH Web 才生效。</p>
+              <input
+                className="dshr-input dshr-mono"
+                placeholder="https://api.example.com/v1"
+                value={baseDraft}
+                onChange={(e) => setBaseDraft(e.target.value)}
+                disabled={baseSaving}
+              />
             </>
             {aliasError !== '' && <div className="dshr-alert"><strong>出错了</strong><span>{aliasError}</span></div>}
             <div className="dshr-modalActions">
               <button type="button" className="dshr-miniButton" onClick={() => setShowAlias(false)}>取消</button>
-              <button type="button" className="dshr-primaryButton" onClick={() => void saveAlias()} disabled={busy || aliasDraft.trim() === ''}>
-                {busy ? '保存中…' : '保存'}
+              <button
+                type="button"
+                className="dshr-primaryButton"
+                disabled={busy || baseSaving || aliasDraft.trim() === ''}
+                onClick={() => { void saveBase().then((ok) => { if (ok) void saveAlias() }) }}
+              >
+                {busy || baseSaving ? '保存中…' : '保存'}
               </button>
             </div>
           </div>
