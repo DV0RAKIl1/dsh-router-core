@@ -31,6 +31,8 @@
  * active library key. `/router/api/*` is same-origin, no auth.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { randomUUID } from 'node:crypto'
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { ROUTER_API_BASE, type RouterPeriod, clientIdentityOf } from './shared.ts'
@@ -48,6 +50,12 @@ import { detectHostVersion, isHostSupported } from './host-version.ts'
 import { ExtStore } from './ext/store.ts'
 import type { ExtControl, ExtInfo, ExtStoreService, RouterExt, RouterExtService } from './ext/contract.ts'
 import { geminiModelFromPath, geminiStreamFromPath, lvOf, outboundSink, parseInbound } from './protocol/entry.ts'
+import {
+  appendSupplierEntry,
+  dshProviderImportCandidates,
+  normalizedEndpoint,
+  supplierEntryFor,
+} from './suppliers/dsh-provider-import.ts'
 
 /**
  * Plugin identity for cordis.yml rows — 必须与 package.json 的 name 一致。
@@ -105,6 +113,11 @@ interface LlmConfigurableProvider {
   displayName: string
   settingsNs: string
   settingsPath: readonly string[]
+  declared?: boolean
+  defaultBaseURL?: string
+}
+interface SettingsService {
+  describe?: (options?: { redactSecrets?: boolean }) => Array<{ ns: string; value: unknown }>
 }
 interface LlmModelDiscoveryRequest {
   provider?: string
@@ -571,6 +584,138 @@ export function apply(rawContext: unknown): void {
         }
       }),
     })
+  })
+
+  route(`${ROUTER_API_BASE}/providers/importable`, async (_req, res) => {
+    try {
+      const settings = ctx.get('settings') as SettingsService | undefined
+      if (ctx.llm === undefined || settings?.describe === undefined) {
+        writeJson(res, 503, { ok: false, error: '无法读取 DSH 模型配置。' })
+        return
+      }
+      const filePath = join(profileDirOf(ctx.baseUrl), 'suppliers', 'providers.json')
+      let configuredIds = new Set<string>()
+      try {
+        const parsed: unknown = JSON.parse(await readFile(filePath, 'utf8'))
+        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+          const providers = (parsed as { providers?: unknown }).providers
+          if (Array.isArray(providers)) {
+            configuredIds = new Set(providers.flatMap((entry) =>
+              typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+                && typeof (entry as { id?: unknown }).id === 'string'
+                ? [(entry as { id: string }).id]
+                : [],
+            ))
+          }
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      const candidates = dshProviderImportCandidates(
+        ctx.llm.listConfigurableProviders(),
+        settings.describe().map(({ ns, value }) => ({ ns, value })),
+        configuredIds,
+        new Set(loadedSuppliers.map(({ supplier }) => supplier.id)),
+      )
+      writeJson(res, 200, { ok: true, providers: candidates })
+    } catch (error) {
+      ctx.logger.warn(`[dsh-router] custom provider list failed: ${(error as Error).message}`)
+      writeJson(res, 500, { ok: false, error: '读取自定义供应商失败，请查看 DSH 日志。' })
+    }
+  })
+
+  route(`${ROUTER_API_BASE}/providers/import`, async (req, res) => {
+    const origin = req.headers.origin
+    const host = req.headers.host
+    if (typeof origin !== 'string' || typeof host !== 'string') {
+      writeJson(res, 403, { ok: false, error: '请求来源校验失败。请从 DSH Web 页面重试。' })
+      return
+    }
+    try {
+      const parsedOrigin = new URL(origin)
+      if ((parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:')
+        || parsedOrigin.host.toLowerCase() !== host.toLowerCase()) {
+        writeJson(res, 403, { ok: false, error: '请求来源校验失败。请从 DSH Web 页面重试。' })
+        return
+      }
+    } catch {
+      writeJson(res, 403, { ok: false, error: '请求来源校验失败。请从 DSH Web 页面重试。' })
+      return
+    }
+    if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) {
+      writeJson(res, 415, { ok: false, error: '请求格式错误。' })
+      return
+    }
+
+    let body: { provider?: unknown; base?: unknown }
+    try {
+      body = JSON.parse(await readBody(req, 4096)) as { provider?: unknown; base?: unknown }
+    } catch {
+      writeJson(res, 400, { ok: false, error: '请求内容无效，请刷新页面后重试。' })
+      return
+    }
+    if (typeof body.provider !== 'string' || body.provider.length === 0 || body.provider.length > 256) {
+      writeJson(res, 400, { ok: false, error: '请选择一个自定义供应商。' })
+      return
+    }
+    let baseOverride: string | undefined
+    if (body.base !== undefined) {
+      baseOverride = normalizedEndpoint(body.base)
+      if (baseOverride === undefined) {
+        writeJson(res, 400, { ok: false, error: 'API 地址无效，请使用 http(s) 地址。' })
+        return
+      }
+    }
+
+    try {
+      const settings = ctx.get('settings') as SettingsService | undefined
+      if (ctx.llm === undefined || settings?.describe === undefined) {
+        writeJson(res, 503, { ok: false, error: '无法读取 DSH 模型配置。' })
+        return
+      }
+      const filePath = join(profileDirOf(ctx.baseUrl), 'suppliers', 'providers.json')
+      let configuredIds = new Set<string>()
+      try {
+        const parsed: unknown = JSON.parse(await readFile(filePath, 'utf8'))
+        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+          const providers = (parsed as { providers?: unknown }).providers
+          if (Array.isArray(providers)) {
+            configuredIds = new Set(providers.flatMap((entry) =>
+              typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+                && typeof (entry as { id?: unknown }).id === 'string'
+                ? [(entry as { id: string }).id]
+                : [],
+            ))
+          }
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      const candidates = dshProviderImportCandidates(
+        ctx.llm.listConfigurableProviders(),
+        settings.describe().map(({ ns, value }) => ({ ns, value })),
+        configuredIds,
+        new Set(loadedSuppliers.map(({ supplier }) => supplier.id)),
+      )
+      const selected = candidates.find((candidate) => candidate.provider === body.provider)
+      if (selected === undefined) {
+        writeJson(res, 404, { ok: false, error: '该自定义供应商不可导入，请刷新列表。' })
+        return
+      }
+      if (selected.alreadyAdded || selected.idConflict) {
+        writeJson(res, 409, { ok: false, error: selected.alreadyAdded ? '该供应商已添加。' : '供应商 ID 与现有供应商冲突。' })
+        return
+      }
+      await appendSupplierEntry(filePath, supplierEntryFor(selected, baseOverride))
+      writeJson(res, 201, { ok: true })
+    } catch (error) {
+      if ((error as Error).name === 'SupplierAlreadyExistsError') {
+        writeJson(res, 409, { ok: false, error: '该供应商已添加。' })
+        return
+      }
+      ctx.logger.warn(`[dsh-router] custom provider import failed: ${(error as Error).message}`)
+      writeJson(res, 500, { ok: false, error: '写入供应商配置失败，请查看 DSH 日志。' })
+    }
   })
 
   route(`${ROUTER_API_BASE}/status`, (_req, res) => {

@@ -24,3 +24,4 @@ data/
 # Env
 .env
 .env.local
+*.tgz

@@ -30,6 +30,7 @@ import { CombosTab } from './CombosTab.tsx'
 import { supplierVisibility, type SupplierSummary } from './supplier-visibility.ts'
 import { StatsTab } from './StatsTab.tsx'
 import { ExtTab } from './ExtTab.tsx'
+import { DshProviderImportModal } from './DshProviderImportModal.tsx'
 
 type TabId = 'overview' | 'suppliers' | 'combos' | 'endpoint' | 'ext'
 
@@ -60,6 +61,8 @@ export function RouterView({ onBack }: RouterViewProps): JSX.Element {
   const [detailSupplier, setDetailSupplier] = useState<{ id: string; name: string; icon?: string; apiKeyHint?: string } | null>(null)
   const [snapshot, setSnapshot] = useState<Snapshot>({ health: null, status: null, combos: null })
   const [refreshing, setRefreshing] = useState(false)
+  const [showProviderImport, setShowProviderImport] = useState(false)
+  const [notice, setNotice] = useState('')
   const mounted = useRef(true)
 
   const refresh = async (): Promise<void> => {
@@ -185,6 +188,16 @@ export function RouterView({ onBack }: RouterViewProps): JSX.Element {
             )
             : (
               <div className="dshr-tabBody">
+                <div className="dshr-providerImportHead">
+                  <div>
+                    <div className="dshr-supplierGroupTitle">原生 Responses 供应商</div>
+                    <div className="dshr-muted">从 DSH 模型设置导入 Responses API 配置。</div>
+                  </div>
+                  <button type="button" className="dshr-primaryButton" onClick={() => setShowProviderImport(true)}>
+                    添加供应商
+                  </button>
+                </div>
+                {notice !== '' && <div className="dshr-importNotice" role="status">{notice}</div>}
                 {snapshot.health !== null && panel.empty !== undefined && (
                   <div className="dshr-empty dshr-emptyStack">
                     <div>{panel.empty.title}</div>
@@ -221,6 +234,15 @@ export function RouterView({ onBack }: RouterViewProps): JSX.Element {
         {/* ---------------- 增强 (扩展插件) ---------------- */}
         {tab === 'ext' && <ExtTab />}
       </div>
+      {showProviderImport && (
+        <DshProviderImportModal
+          onClose={() => setShowProviderImport(false)}
+          onImported={(message) => {
+            setNotice(message)
+            void refresh()
+          }}
+        />
+      )}
     </div>
   )
 }

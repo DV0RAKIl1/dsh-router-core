@@ -1,7 +1,7 @@
 /**
  * 通用弹窗：遮罩 + 居中对话框，ESC / 点遮罩关闭。9router 风格。
  */
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 interface ModalProps {
   title: string
@@ -14,14 +14,42 @@ interface ModalProps {
 }
 
 export function Modal({ title, onClose, children, dismissable = true, className = '' }: ModalProps): JSX.Element {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
-    if (!dismissable) return
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const dialog = dialogRef.current
+    const focusable = (): HTMLElement[] => dialog
+      ? [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])')]
+      : []
+    focusable()[0]?.focus()
+
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && dismissable) {
+        onCloseRef.current()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const items = focusable()
+      if (items.length === 0) {
+        e.preventDefault()
+        dialog?.focus()
+      } else if (e.shiftKey && document.activeElement === items[0]) {
+        e.preventDefault()
+        items[items.length - 1]?.focus()
+      } else if (!e.shiftKey && document.activeElement === items[items.length - 1]) {
+        e.preventDefault()
+        items[0]?.focus()
+      }
     }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose, dismissable])
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      previousFocus?.focus()
+    }
+  }, [dismissable])
 
   return (
     <div
@@ -30,7 +58,7 @@ export function Modal({ title, onClose, children, dismissable = true, className 
         if (dismissable && e.target === e.currentTarget) onClose()
       }}
     >
-      <div className={`dshr-modal${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={dialogRef} className={`dshr-modal${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <div className="dshr-modalHead">
           <div className="dshr-modalTitle">{title}</div>
           <button type="button" className="dshr-modalClose" onClick={onClose} aria-label="关闭">

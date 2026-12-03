@@ -1016,6 +1016,133 @@ html[data-dsh-router-active]:not([data-dsh-taskboard-active]):not(
     border-color: var(--rs-danger);
 }
 
+/* 原生 Responses 供应商导入 */
+.dshr-providerImportHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+}
+
+.dshr-importNotice {
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--rs-accent) 32%, var(--rs-line));
+    border-radius: 8px;
+    color: var(--rs-text);
+    background: color-mix(in srgb, var(--rs-accent) 8%, var(--rs-layer-1));
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.dshr-importModal {
+    width: min(680px, 100%);
+}
+
+.dshr-importHint {
+    margin: 0 0 14px;
+    line-height: 1.5;
+}
+
+.dshr-importSearchLabel {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--rs-muted);
+    font-size: 12px;
+}
+
+.dshr-importSearch {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.dshr-importList {
+    display: flex;
+    flex-direction: column;
+    max-height: min(48vh, 400px);
+    overflow: auto;
+    margin-top: 12px;
+    border: 1px solid var(--rs-line);
+    border-radius: 8px;
+}
+
+.dshr-importRow {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--rs-line);
+}
+
+.dshr-importRow:last-child {
+    border-bottom: 0;
+}
+
+.dshr-importInfo {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.dshr-importName {
+    overflow: hidden;
+    color: var(--rs-text);
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dshr-importEndpoint {
+    width: min(420px, 100%);
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--rs-line);
+    border-radius: 4px;
+    background: var(--rs-layer-1);
+    color: var(--rs-text);
+    font: 11px/1.4 var(--rs-mono);
+}
+
+.dshr-importEndpoint:focus {
+    border-color: var(--rs-accent);
+    outline: none;
+}
+
+.dshr-importModels {
+    font-size: 11px;
+}
+
+.dshr-importAction {
+    flex: none;
+}
+
+.dshr-importError {
+    margin-top: 10px;
+    color: var(--dsw-alias-state-error-primary, var(--rs-danger));
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.dshr-importStatus {
+    min-height: 18px;
+    color: var(--rs-muted);
+    font-size: 11px;
+}
+
+@media (max-width: 520px) {
+    .dshr-importRow {
+        align-items: flex-start;
+    }
+
+    .dshr-importRow .dshr-primaryButton {
+        padding: 0 10px;
+    }
+}
+
 /* ============================================================
    dsh-router — 弹窗 + 按钮 + 整体打磨
    ============================================================ */
