@@ -24,7 +24,11 @@ export function Modal({ title, onClose, children, dismissable = true, className 
     const focusable = (): HTMLElement[] => dialog
       ? [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])')]
       : []
-    focusable()[0]?.focus()
+    // 优先把焦点落到第一个输入框：弹窗头部有个关闭按钮，直接取 focusable()[0] 会停在
+    // 关闭按钮上，既抢掉 autoFocus 也让键盘用户一按 Tab 就掉进关闭键。
+    const firstInput = dialog?.querySelector<HTMLInputElement>('input:not(:disabled)')
+    const first = (firstInput instanceof HTMLElement ? firstInput : focusable()[0]) ?? dialog
+    first?.focus()
 
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape' && dismissable) {

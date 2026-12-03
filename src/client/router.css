@@ -1133,6 +1133,37 @@ html[data-dsh-router-active]:not([data-dsh-taskboard-active]):not(
     font-size: 11px;
 }
 
+/* 选中供应商之后的地址编辑区：只有一个输入框，而且不在列表里，
+   所以搜索过滤不会把它一起带走。 */
+.dshr-importTarget {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--rs-line);
+    border-radius: 8px;
+    background: var(--rs-layer-1);
+}
+
+.dshr-importTargetFoot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 24px;
+}
+
+.dshr-importTargetFoot > span {
+    font-size: 11px;
+}
+
+.dshr-importConfirm {
+    flex: none;
+    padding: 0 14px;
+    height: 28px;
+}
+
 @media (max-width: 520px) {
     .dshr-importRow {
         align-items: flex-start;

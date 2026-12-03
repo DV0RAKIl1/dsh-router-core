@@ -236,6 +236,7 @@ export function RouterView({ onBack }: RouterViewProps): JSX.Element {
       </div>
       {showProviderImport && (
         <DshProviderImportModal
+          key="dshr-provider-import"
           onClose={() => setShowProviderImport(false)}
           onImported={(message) => {
             setNotice(message)
