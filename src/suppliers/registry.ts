@@ -31,6 +31,8 @@ export interface WebServerRoute {
   kind: 'prefix' | 'exact'
   path: string
   handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  /** 宿主准入策略（不传 = 宿主按 `required` 处理）；见 index.ts 的说明。 */
+  auth?: 'anonymous' | 'required' | 'deny'
 }
 
 function writeJson(res: ServerResponse, status: number, body: unknown): void {

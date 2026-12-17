@@ -813,6 +813,10 @@ test('/v1 确定性错误归 INVALID_REQUEST 不可重试；500 与非信封 503
     [400, JSON.stringify({ error: { message: 'unknown model', type: 'api_error', code: 'invalid_request' } }), 'INVALID_REQUEST'] as const,
     [400, JSON.stringify({ error: { message: 'unsupported reasoning_effort', type: 'api_error', code: 'unsupported_parameter' } }), 'INVALID_REQUEST'] as const,
     [401, JSON.stringify({ error: { message: 'bad key', type: 'api_error', code: 'invalid_api_key' } }), 'INVALID_REQUEST'] as const,
+    // 401 不看信封：宿主准入层 / 上游鉴权墙返回的都是裸 `unauthorized`（无 JSON），
+    // 重发只会再撞一次同一堵墙
+    [401, 'unauthorized', 'INVALID_REQUEST'] as const,
+    [401, '', 'INVALID_REQUEST'] as const,
     [413, JSON.stringify({ error: { message: 'too large', type: 'api_error', code: 'request_too_large' } }), 'INVALID_REQUEST'] as const,
     // 确定性之外的：500（瞬时故障，值得再试）、503 但不是我们的信封
     //（截断 / 外部来源）、以及 detail 缺 code 字段

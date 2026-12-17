@@ -29,6 +29,15 @@
  *
  * `/v1/*` auth: gated by KeysStore.requireApiKey — when on, Bearer must be an
  * active library key. `/router/api/*` is same-origin, no auth.
+ *
+ * 这些路由都**显式声明 `auth: 'anonymous'`**：宿主 webServer 的准入层对未声明
+ * `auth` 的路由一律按 `required` 处理（`authPolicy(): auth ?? 'required'`）。
+ * DSH 的内置 LLM adapter 是**无会话**的 in-process HTTP 调用（只有 UA /
+ * content-type / accept / x-dsh-router-session，没有浏览器会话 peer），按
+ * `required` 判就会被准入层用裸 `unauthorized` 401 挡掉 —— 表现是供应商页面
+ * 的「测试」按钮（in-process 探测）正常、真实对话却 401 并重试 5 次。
+ * 准入放行后仍由本插件自己的 `withV1Auth` / `KeysStore.requireApiKey` 把关；
+ * `/router/api/*` 本就是同源调用，同样不需要浏览器会话 peer。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
@@ -100,6 +109,12 @@ interface WebServerRoute {
   kind: 'prefix' | 'exact'
   path: string
   handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  /**
+   * 宿主准入策略。不传 = 宿主按 `required` 处理（只放宿主会话 peer），
+   * 无会话的 in-process 调用会被裸 `unauthorized` 401 挡掉；`'anonymous'`
+   * 表示放行到本插件自己的 `withV1Auth` / KeysStore 鉴权。
+   */
+  auth?: 'anonymous' | 'required' | 'deny'
 }
 interface WebServer {
   register: (route: WebServerRoute) => () => void
@@ -249,7 +264,8 @@ export function apply(rawContext: unknown): void {
     path: string,
     handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>,
   ): void => {
-    disposers.push(ctx.webServer.register({ kind: 'exact', path, handler }))
+    // `auth: 'anonymous'`：见文件头部关于宿主准入层的说明。
+    disposers.push(ctx.webServer.register({ kind: 'exact', path, handler, auth: 'anonymous' }))
   }
 
   // ---- 供应商注册表：行（内置）+ 用户目录 js + 外部插件供应商 ----
@@ -259,7 +275,8 @@ export function apply(rawContext: unknown): void {
   const registerSupplierRoutes = (loaded: LoadedSupplier): void => {
     const dis: Array<() => void> = []
     for (const r of supplierRoutes(ROUTER_API_BASE, loaded, store, router)) {
-      dis.push(ctx.webServer.register(r))
+      // 登录/探测路由同样由本插件的 API key 把关，不需要宿主会话 peer。
+      dis.push(ctx.webServer.register({ ...r, auth: 'anonymous' }))
     }
     supplierDisposers.set(loaded.supplier.id, dis)
     log(`supplier routes registered: ${loaded.supplier.id}`)
@@ -579,6 +596,8 @@ export function apply(rawContext: unknown): void {
     kind: 'prefix',
     path: '/v1beta/models',
     handler: enterProtocol('gemini'),
+    // `auth: 'anonymous'`：Gemini CLI 这类外部客户端没有宿主会话。
+    auth: 'anonymous',
   }))
 
   // ---- /router/api/* (panel, same-origin) ----

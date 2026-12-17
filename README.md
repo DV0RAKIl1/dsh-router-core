@@ -48,10 +48,10 @@ dsh-router 按**会话身份**亲和选号:同会话固定落同一个连接(前
 需要 **DSH `0.3.0-rc.2` 及以上**、Node.js `>= 22.13.0`（`node:sqlite` 无需实验性启动参数），以及 `web` profile。低于此版本的宿主不再受支持：插件仍会加载并打印一条告警，但设置卡片、官方设置图标、「最近命中」徽章与工具结果转发会走错路径。
 
 ```bash
-dsh plugin --profile web add https://github.com/DV0RAKIl1/dsh-router-core/releases/download/v0.5.5/dsh-router-core-0.5.5.tgz
+dsh plugin --profile web add https://github.com/DV0RAKIl1/dsh-router-core/releases/download/v0.5.6/dsh-router-core-0.5.6.tgz
 ```
 
-> 此版本化附件已由 `v0.5.5` GitHub Release 工作流生成，可以按上面的命令安装。安装前请下载并核对 `SHA256SUMS` 中对应附件的校验值。这里不再使用 `dsh plugin --profile web add dsh-router-core`：当前无作用域 npm 包名会解析到另一个旧项目；本项目也未将 npm 发布配置为安装渠道。
+> 此版本化附件已由 `v0.5.6` GitHub Release 工作流生成，可以按上面的命令安装。安装前请下载并核对 `SHA256SUMS` 中对应附件的校验值。这里不再使用 `dsh plugin --profile web add dsh-router-core`：当前无作用域 npm 包名会解析到另一个旧项目；本项目也未将 npm 发布配置为安装渠道。
 
 安装后请**重启 `dsh web`**，然后打开设置；**Router** 将显示在 Models 下方。
 

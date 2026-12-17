@@ -960,11 +960,14 @@ export class RouterAdapter extends LlmAdapter {
  * 的代价（每层都白打 6× 请求）。
  */
 function isDeterministicRouterError(status: number, detail: string): boolean {
+  // 401 一律不可重试：无论本进程信封还是上游/代理的裸 `unauthorized`，重发都只会
+  // 再打一遍同样的鉴权墙（实测宿主准入层挡掉 in-process 调用时就是裸 401，
+  // 若落回 TRANSPORT 就会白白重试 5 轮、每轮把每条腿都再打一次）。
+  if (status === 401) return true
   try {
     const j = JSON.parse(detail) as { error?: { type?: unknown; code?: unknown } }
     if (j.error?.type !== 'api_error') return false
     if (status === 400) return j.error.code === 'invalid_request' || j.error.code === 'unsupported_parameter'
-    if (status === 401) return j.error.code === 'invalid_api_key'
     if (status === 413) return j.error.code === 'request_too_large'
     return status === 503 && j.error.code === 'no_healthy_supplier'
   } catch {
