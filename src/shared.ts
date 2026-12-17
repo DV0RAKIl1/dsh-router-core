@@ -192,6 +192,8 @@ export interface ExtControlItem {
   body?: string
   /** 文本可编辑（缺省 = 只读；见 `ExtControl.editable`）。 */
   editable?: boolean
+  /** 标题可编辑（缺省 = 可编辑；允许只锁定标题、单独编辑正文）。 */
+  titleEditable?: boolean
   /**
    * 分组名（可选；缺省 = 无组）—— 详情页按它分节渲染，组间插组标题行；
    * 无组照旧平铺（见 `ExtControl.group`）。

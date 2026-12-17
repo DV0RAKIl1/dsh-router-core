@@ -14,6 +14,29 @@
  */
 import { RouterView } from './RouterView.tsx'
 
+/** Official settings navigation icon slot owner. */
+export function RouterSettingsSectionIcon({ size, active }: { size: number; active: boolean }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ opacity: active ? 1 : 0.82 }}
+      aria-hidden="true"
+    >
+      <circle cx="5" cy="5" r="2.4" />
+      <circle cx="19" cy="5" r="2.4" />
+      <circle cx="12" cy="19" r="2.4" />
+      <path d="M7.4 5h9.2M5 7.4v6.2c0 2.6 3 3.4 4.6 3.8M19 7.4v6.2c0 2.6-3 3.4-4.6 3.8" />
+    </svg>
+  )
+}
+
 /** 设置页入口组件。 */
 export function RouterSettingsSection(): JSX.Element {
   // 不传 onBack：设置面板自带关闭，不需要「返回会话」

@@ -15,6 +15,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { codecOf } from './index.ts'
+import { readRequestBody } from './request-body.ts'
 import { SseSplitter } from './sse.ts'
 import { StreamState } from './stream.ts'
 import type { ChatEvent, JsonObject, ProtocolId } from './types.ts'
@@ -61,11 +62,15 @@ export async function parseInbound(
     streamFromPath?: boolean
   },
 ): Promise<InboundRequest | { error: string; status: number }> {
-  const raw = await readBody(req, opts.limitBytes)
-  if (raw === undefined) return { error: 'request body too large', status: 413 }
+  const result = await readRequestBody(req, opts.limitBytes)
+  if (!result.ok) {
+    return result.reason === 'too_large'
+      ? { error: 'request body too large', status: 413 }
+      : { error: 'request body unavailable', status: 400 }
+  }
   let body: JsonObject
   try {
-    body = JSON.parse(raw) as JsonObject
+    body = JSON.parse(result.body) as JsonObject
   } catch {
     return { error: 'invalid JSON body', status: 400 }
   }
@@ -359,25 +364,6 @@ export function translateChunk(state: StreamState, text: string): string[] {
 /* ------------------------------------------------------------------ */
 /* 小工具                                                             */
 /* ------------------------------------------------------------------ */
-
-/** 读请求体（带大小上限）。超限返回 undefined。 */
-function readBody(req: IncomingMessage, limit: number): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size > limit) {
-        req.destroy()
-        resolve(undefined)
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', () => resolve(undefined))
-  })
-}
 
 /**
  * 从 Gemini 的 URL 路径里取模型名。

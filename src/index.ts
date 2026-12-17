@@ -58,6 +58,8 @@ import {
 } from './suppliers/dsh-provider-import.ts'
 import { listProviderEntries, updateProviderBase } from './suppliers/provider-config.ts'
 import { ensureResponsesRuntime } from './suppliers/runtime-installer.ts'
+import { applyInlineImageBudget } from './protocol/image-budget.ts'
+import { MAX_V1_REQUEST_BYTES, readRequestBody } from './protocol/request-body.ts'
 
 /**
  * Plugin identity for cordis.yml rows — 必须与 package.json 的 name 一致。
@@ -219,15 +221,15 @@ export function apply(rawContext: unknown): void {
   const stateFile = join(dataDir, 'state.json')
   log(`data dir: ${dataDir}`)
   // 宿主版本：只用于**报版本**与**守地板**（不再是兼容分叉的判据，见 host-version.ts）。
-  // 低于 0.2.0 的宿主上本插件会静默走错路径，所以这里必须出声，把「插件坏了」和
+  // 低于 0.3.0-rc.2 的宿主上本插件会静默走错路径，所以这里必须出声，把「插件坏了」和
   // 「宿主太老」区分开 —— 否则用户只能对着症状猜。
   const hostVersion = detectHostVersion(ctx.baseUrl)
   const hostSupported = isHostSupported(ctx.baseUrl)
-  log(`host version: ${hostVersion ?? '未知'} (>=0.2.0: ${hostSupported ? 'yes' : 'no'})`)
+  log(`host version: ${hostVersion ?? '未知'} (>=0.3.0-rc.2: ${hostSupported ? 'yes' : 'no'})`)
   if (!hostSupported) {
     ctx.logger.warn(
-      `[dsh-router] 宿主版本 ${hostVersion ?? '未知'} 低于本插件支持的 0.2.0 —— 插件仍会加载，` +
-      '但设置卡片、「最近命中」徽章与工具结果转发会走错路径。请把宿主升到 0.2.0 及以上。',
+      `[dsh-router] 宿主版本 ${hostVersion ?? '未知'} 低于本插件支持的 0.3.0-rc.2 —— 插件仍会加载，` +
+      '但设置卡片、官方设置图标、「最近命中」徽章与工具结果转发会走错路径。请把宿主升到 0.3.0-rc.2 及以上。',
     )
   }
   const store = new SupplierConfigStore(stateFile)
@@ -398,19 +400,28 @@ export function apply(rawContext: unknown): void {
   }))
 
   route('/v1/chat/completions', withV1Auth(async (req, res) => {
-    let body: string
-    try {
-      body = await readBody(req, 8 << 20)
-    } catch {
+    const bodyResult = await readRequestBody(req, MAX_V1_REQUEST_BYTES)
+    if (!bodyResult.ok && bodyResult.reason === 'too_large') {
       writeJson(res, 413, { error: { message: 'request body too large', type: 'api_error', code: 'request_too_large' } })
       return
     }
+    if (!bodyResult.ok) return
+    const rawBody = bodyResult.body
     let peek: { stream?: boolean; model?: string; reasoning_effort?: unknown; user?: unknown; prompt_cache_key?: unknown }
+    let parsedBody: unknown
     try {
-      peek = JSON.parse(body) as { stream?: boolean; model?: string; reasoning_effort?: unknown; user?: unknown; prompt_cache_key?: unknown }
+      parsedBody = JSON.parse(rawBody)
+      if (parsedBody === null || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+        throw new Error('body must be a JSON object')
+      }
+      peek = parsedBody as typeof peek
     } catch {
       writeJson(res, 400, { error: { message: 'invalid JSON body', type: 'api_error', code: 'invalid_request' } })
       return
+    }
+    const imageBudget = applyInlineImageBudget(parsedBody, 'chat')
+    if (imageBudget.removedImages > 0) {
+      log(`image budget: replaced ${imageBudget.removedImages} oldest inline image(s), removed ${imageBudget.removedBytes} bytes`)
     }
     const lv = typeof peek.reasoning_effort === 'string' && peek.reasoning_effort !== ''
       ? peek.reasoning_effort
@@ -423,7 +434,7 @@ export function apply(rawContext: unknown): void {
       ?? clientIdentityOf(peek, req.headers['user-agent'])
     await router.chatCompletions(
       {
-        rawBody: body,
+        rawBody: imageBudget.removedImages > 0 ? JSON.stringify(parsedBody) : rawBody,
         stream: !!peek.stream,
         model: typeof peek.model === 'string' ? peek.model : '',
         lv,
@@ -435,16 +446,16 @@ export function apply(rawContext: unknown): void {
   }))
 
   /**
-   * Anthropic / Responses / Gemini 三个非 chat 入口的**公共前半段**：
+   * Anthropic / Gemini 两个非 chat 入口的**公共前半段**：
    * 鉴权 → 读 body → 翻成规范请求 → 交给 Router → 把响应翻回客户端协议。
    *
    * 抽出来是因为三者的差别只有「协议 id 是什么、模型名从哪取」，而鉴权/限流/
    * 归因/错误形状必须完全一致 —— 各写一份就会出现「Anthropic 入口认了
    * x-dsh-router-session、Gemini 入口不认」这种只能靠实测发现的漂移。
    */
-  const enterProtocol = (protocol: 'anthropic' | 'responses' | 'gemini') => withV1Auth(async (req, res) => {
+  const enterProtocol = (protocol: 'anthropic' | 'gemini') => withV1Auth(async (req, res) => {
     const parsed = await parseInbound(req, protocol, {
-      limitBytes: 8 << 20,
+      limitBytes: MAX_V1_REQUEST_BYTES,
       modelFromPath: protocol === 'gemini' ? geminiModelFromPath(req.url ?? '') : undefined,
       // Gemini 的「流不流式」在 URL 尾部（:streamGenerateContent vs
       // :generateContent），body 里没有 stream 字段 —— 不认它，流式请求会被
@@ -459,6 +470,10 @@ export function apply(rawContext: unknown): void {
     if (parsed.model === '') {
       writeJson(res, 400, errBodyFor(protocol, 'missing model'))
       return
+    }
+    const imageBudget = applyInlineImageBudget(parsed.body, 'chat')
+    if (imageBudget.removedImages > 0) {
+      log(`image budget: replaced ${imageBudget.removedImages} oldest inline image(s), removed ${imageBudget.removedBytes} bytes`)
     }
     const sessionRaw = req.headers['x-dsh-router-session']
     const session = (typeof sessionRaw === 'string' && sessionRaw !== '' ? sessionRaw : undefined)
@@ -494,13 +509,13 @@ export function apply(rawContext: unknown): void {
 
   // OpenAI Responses (Codex): preserve its native JSON and SSE payload end-to-end.
   route('/v1/responses', withV1Auth(async (req, res) => {
-    let rawBody: string
-    try {
-      rawBody = await readBody(req, 8 << 20)
-    } catch {
+    const bodyResult = await readRequestBody(req, MAX_V1_REQUEST_BYTES)
+    if (!bodyResult.ok && bodyResult.reason === 'too_large') {
       writeJson(res, 413, { error: { message: 'request body too large', type: 'api_error', code: 'request_too_large' } })
       return
     }
+    if (!bodyResult.ok) return
+    let rawBody = bodyResult.body
     let body: Record<string, unknown>
     try {
       const parsed: unknown = JSON.parse(rawBody)
@@ -509,6 +524,11 @@ export function apply(rawContext: unknown): void {
     } catch {
       writeJson(res, 400, { error: { message: 'invalid JSON body', type: 'api_error', code: 'invalid_request' } })
       return
+    }
+    const imageBudget = applyInlineImageBudget(body, 'responses')
+    if (imageBudget.removedImages > 0) {
+      log(`image budget: replaced ${imageBudget.removedImages} oldest inline image(s), removed ${imageBudget.removedBytes} bytes`)
+      rawBody = JSON.stringify(body)
     }
     const model = typeof body.model === 'string' ? body.model : ''
     if (model === '') {
@@ -990,7 +1010,7 @@ return Object.values(table as RouterExtService)
             controls: e.controls
               .filter((c): c is ExtControl =>
                 !!c && typeof c.id === 'string' && c.id !== '' && typeof c.title === 'string')
-              .map((c) => ({ id: c.id, title: c.title, on: c.on === true, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(typeof c.body === 'string' ? { body: c.body } : {}), ...(c.editable === true ? { editable: true } : {}), ...(c.group !== undefined ? { group: c.group } : {}), ...(c.sortable !== undefined ? { sortable: c.sortable } : {}), custom: c.custom === true, overridden: c.overridden === true })),
+              .map((c) => ({ id: c.id, title: c.title, on: c.on === true, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(typeof c.body === 'string' ? { body: c.body } : {}), ...(c.editable === true ? { editable: true } : {}), ...(c.titleEditable === false ? { titleEditable: false } : {}), ...(c.group !== undefined ? { group: c.group } : {}), ...(c.sortable !== undefined ? { sortable: c.sortable } : {}), custom: c.custom === true, overridden: c.overridden === true })),
           }
         : {}),
       ...(st?.detail !== undefined ? { detail: st.detail } : {}),

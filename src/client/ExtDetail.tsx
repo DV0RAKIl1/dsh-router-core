@@ -136,22 +136,36 @@ function EditControlModal({
   busy: boolean
 }): JSX.Element {
   const [title, setTitle] = useState(control.title)
-  const [body, setBody] = useState(control.body ?? '')
+  const [body, setBody] = useState(
+    control.titleEditable === false && control.body === '（此段当前为空）' ? '' : control.body ?? '',
+  )
+  const titleEditable = control.titleEditable !== false
   const trimmedTitle = title.trim()
   const trimmedBody = body.trim()
-  const valid = trimmedTitle !== '' && trimmedBody !== ''
+  const originalBody = control.titleEditable === false && control.body === '（此段当前为空）'
+    ? ''
+    : control.body ?? ''
+  const saveBody = titleEditable ? trimmedBody : body
+  const valid = (!titleEditable || trimmedTitle !== '') && trimmedBody !== ''
+  const changed = (titleEditable && trimmedTitle !== control.title) || saveBody !== originalBody
 
   return (
     <Modal title={`修改：${control.title}`} onClose={onClose}>
       <div className="dshr-modalForm">
-        <label className="dshr-requireTitle" htmlFor={`dshr-ctl-title-${control.id}`}>标题</label>
-        <input
-          id={`dshr-ctl-title-${control.id}`}
-          className="dshr-input"
-          value={title}
-          onChange={(e) => { setTitle(e.target.value) }}
-          autoFocus
-        />
+        {titleEditable
+          ? (
+            <>
+              <label className="dshr-requireTitle" htmlFor={`dshr-ctl-title-${control.id}`}>标题</label>
+              <input
+                id={`dshr-ctl-title-${control.id}`}
+                className="dshr-input"
+                value={title}
+                onChange={(e) => { setTitle(e.target.value) }}
+                autoFocus
+              />
+            </>
+          )
+          : <p className="dshr-compHint">系统段名称固定；此处只编辑正文。</p>}
         <label className="dshr-requireTitle" htmlFor={`dshr-ctl-body-${control.id}`}>内容</label>
         {/* 正文用 textarea：`input` 单行，长准则（收口/底线）没法编辑。 */}
         <textarea
@@ -160,9 +174,12 @@ function EditControlModal({
           style={{ minHeight: 160, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.6 }}
           value={body}
           onChange={(e) => { setBody(e.target.value) }}
+          autoFocus={!titleEditable}
         />
         <p className="dshr-compHint">
-          改完立刻生效于 system prompt。此处只存**改过的部分**；未改的分类仍随内置版本更新。
+          {titleEditable
+            ? '改完立刻生效于 system prompt。此处只存改过的字段；未改的分类仍随内置版本更新。'
+            : '改完立刻生效于 system prompt。此处只存正文覆盖；未覆盖的段会继续采用宿主提供的最新文本。'}
         </p>
         {/* ⚠️ `dshr-modalActions` + `dshr-miniButton` —— 与 `CombosTab` 的
             创建/删除弹窗**同一套**（2026-09-29 用户指出）。原先是内联
@@ -199,14 +216,14 @@ function EditControlModal({
           <button
             type="button"
             className="dshr-primaryButton"
-            disabled={busy || !valid}
-            title={valid ? '保存' : '标题与内容都不能为空'}
+            disabled={busy || !valid || !changed}
+            title={!valid ? '标题与内容都不能为空' : changed ? '保存' : '内容未修改'}
             onClick={() => {
               // 只提交**真的变了**的字段：省一次写盘，也让"部分更新"这条契约在
               // UI 侧也成立（服务端是 `patch` 合并，不是整条替换）。
               const patch: { title?: string; body?: string } = {}
-              if (trimmedTitle !== control.title) patch.title = trimmedTitle
-              if (trimmedBody !== control.body) patch.body = trimmedBody
+              if (titleEditable && trimmedTitle !== control.title) patch.title = trimmedTitle
+              if (saveBody !== originalBody) patch.body = saveBody
               onSave(patch)
             }}
           >

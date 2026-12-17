@@ -110,11 +110,16 @@ export function apply(ctx: Context): void {
   if (sp) {
     disposeAssemble = ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
       const result = await next()
+      const data = store?.readData<PromptExtData>(EXT_PROMPT_ID)
       cache.update(result.sections)
+      const sections = result.sections.map((section) => {
+        const override = data?.sectionText?.[section.name]
+        return typeof override !== 'string' || override === '' ? section : { ...section, text: override }
+      })
       if (store?.isEnabled(EXT_PROMPT_ID) !== true) return result
-      const off = disabledSectionNames(store.readData<PromptExtData>(EXT_PROMPT_ID))
-      if (off.size === 0) return result
-      return { ...result, sections: filterSections(result.sections, off) }
+      const off = disabledSectionNames(data)
+      if (off.size === 0 && data?.sectionText === undefined) return result
+      return { ...result, sections: filterSections(sections, off) }
     })
     // 段在**没有新装配时**增删（插件开关变化等）⇒ 面板清单不会自己更新，
     // 主动跑一次 assemble 刷新（它会再走上面的 waterfall ⇒ 缓存唯一写入点）。

@@ -129,15 +129,17 @@ export function createPromptExt(deps: {
           //   再标一组就是同一件事显示两处（反查重复）。无组 = 平铺，行为不变。
         }
       })
-      // ② 宿主段落条目 —— 面板按 `group` 分节；`sortable: false` 不给拖
-      //   （排序落盘不认段 id，拖了也是假交互）；`editable` 缺省 = 只读
-      //   （别人的段我们不提供改写，只开关）。
+      // ② 宿主段落条目 —— 面板按 `group` 分节；正文允许单独覆盖，段名固定，
+      //   排序仍关闭（顺序跟随宿主装配结果）。
       const off = disabledSectionNames(data)
       const sections = deps.getSections()
         // 防御过滤：自己的准则段恒不列（清单源已排除，这里再拦一道 ——
         // 列了它就是"同一件事的第二个开关"，两处状态必然漂移）。
         .filter((s) => s.name !== OWN_SECTION_NAME)
-        .map((s) => ({
+        .map((s) => {
+        const storedText = data.sectionText?.[s.name]
+        const text = typeof storedText === 'string' && storedText !== '' ? storedText : s.text
+        return {
         id: sectionControlId(s.name),
         // 标题去掉组前缀（组名给了语境）：组「工具说明」下的 `write`，
         // 比孤零零的 `tool:write` 好读；完整名放 `detail`（报问题时可指认）。
@@ -148,10 +150,16 @@ export function createPromptExt(deps: {
         //   `deployment:persona-prefix` / `persona-suffix` 的 provider 在未配置
         //   人设时返回 ""，面板上就是一条没有正文的行 —— 用户只能盲切。
         //   这不是"忘了给原文"，是这一段此刻**确实没内容**，说清楚才谈得上判断。
-        body: s.text === '' ? '（此段当前为空）' : s.text,
-        group: groupLabelOf(s.name),
-        sortable: false,
-      }))
+         body: text === ''
+           ? '（此段当前为空）'
+           : text,
+         editable: true,
+         titleEditable: false,
+         overridden: typeof storedText === 'string' && storedText !== '',
+         group: groupLabelOf(s.name),
+         sortable: false,
+       }
+       })
       return [...categories, ...sections]
     },
     setControl: (controlId, on) => {
@@ -192,6 +200,16 @@ export function createPromptExt(deps: {
     setControlText: (controlId, patch) => {
       if (!store) return false
       const data = readData()
+      const sectionName = sectionNameOf(controlId)
+      if (sectionName !== null) {
+        if (sectionName === OWN_SECTION_NAME || !deps.getSections().some((s) => s.name === sectionName)) return false
+        if (patch.title !== undefined || patch.body === undefined || patch.body.trim() === '') return false
+        store.writeData(EXT_PROMPT_ID, {
+          ...data,
+          sectionText: { ...data.sectionText, [sectionName]: patch.body },
+        })
+        return true
+      }
       // ⚠️ 用**合成列表**（内置 + 自建）而不是 `PROMPT_CATEGORIES`：
       //   自建条目的 id 根本不在内置常量里 ⇒ 切它的开关恒被拒，
       //   报 `unknown controlId`（2026-09-30 实测：用户看到"自定义的开关控制报错"）。
@@ -261,16 +279,27 @@ export function createPromptExt(deps: {
       return true
     },
     /**
-     * 还原一条的文本（丢掉覆盖，回到内置）。
+     * 还原一条的文本（丢掉覆盖，回到内置准则或当前宿主段落）。
      *
-     * ⚠️ 自定义条目返回 false —— 它**没有"内置版本"**可回退；
-     *   它的对应手段是「删除」。
+     * ⚠️ 自定义准则返回 false —— 它**没有"内置版本"**可回退；它的对应手段是「删除」。
      */
     resetControlText: (controlId) => {
       if (!store) return false
       const data = readData()
       // ⚠️ 这里**刻意只用内置常量**：还原的语义是"回到内置内容"，
       //   自建条目**没有内置版本**可回退（它的对应手段是删除）。
+      const sectionName = sectionNameOf(controlId)
+      if (sectionName !== null) {
+        if (sectionName === OWN_SECTION_NAME || !deps.getSections().some((s) => s.name === sectionName)) return false
+        if (data.sectionText?.[sectionName] === undefined) return false
+        const sectionText = { ...data.sectionText }
+        delete sectionText[sectionName]
+        const next: PromptExtData = { ...data }
+        if (Object.keys(sectionText).length > 0) next.sectionText = sectionText
+        else delete next.sectionText
+        store.writeData(EXT_PROMPT_ID, next)
+        return true
+      }
       if (!PROMPT_CATEGORIES.some((c) => c.id === controlId)) return false
       if (data.text?.[controlId] === undefined) return false // 没改过，无需写盘
       store.writeData(EXT_PROMPT_ID, { ...data, text: omit(data.text, controlId) })

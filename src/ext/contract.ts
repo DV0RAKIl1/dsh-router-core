@@ -175,6 +175,8 @@ export interface ExtControl {
    *   `data` 里的键失去对应关系）。由扩展逐条说了算。
    */
   readonly editable?: boolean
+  /** 标题可编辑（缺省 = 可编辑）；false 时只允许编辑正文。 */
+  readonly titleEditable?: boolean
   /** 自建条目（可删除）。缺省 = 内置（不可删除，只有开关与还原）。 */
   readonly custom?: boolean
   /** 文本被用户改过（决定「还原」按钮是否可点）。 */

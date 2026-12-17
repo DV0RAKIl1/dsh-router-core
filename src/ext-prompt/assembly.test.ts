@@ -20,12 +20,24 @@ import { renderPromptText } from './render.ts'
 import { PROMPT_CATEGORIES } from './content.ts'
 import { createSectionCache, disabledSectionNames, filterSections } from './sections.ts'
 
+/**
+ * dsh-system-prompt 0.3 起 `Config.personaPrefix/personaSuffix` 是**必填**且必须是
+ * `Volatile<string>`（宿主运行时给的稳定引用，`config.xxx.get()` 才是取值）。
+ * 测试里伪造一个只带 `get()` 的最小引用即可。
+ */
+function volatileOf(value: string) {
+  return { get: () => value }
+}
+
 /** 起一个真 systemPrompt 并挂上本扩展。 */
 async function assemble(
   opts: { masterOn?: boolean; data?: unknown } = {},
 ): Promise<PromptAssembly> {
   const ctx = new Context()
-  new SystemPrompt(ctx, {})
+  new SystemPrompt(ctx, {
+    personaPrefix: volatileOf(''),
+    personaSuffix: volatileOf(''),
+  })
   let enabled = true
   const data = opts.data
   const dispose = mountPromptSection({
@@ -91,7 +103,11 @@ async function assembleWithSections(
   opts: { masterOn?: boolean; data?: unknown },
 ): Promise<{ names: string[]; text: string; dispose: () => void }> {
   const ctx = new Context()
-  new SystemPrompt(ctx, { includeHarnessIdentity: true, personaPrefix: 'PERSONA-PREFIX-SENTINEL' })
+  new SystemPrompt(ctx, {
+    includeHarnessIdentity: true,
+    personaPrefix: volatileOf('PERSONA-PREFIX-SENTINEL'),
+    personaSuffix: volatileOf(''),
+  })
   let enabled = true
   const cache = createSectionCache()
   // 与 index.ts 的监听器**同一形状**：先 next()、喂清单、再按落盘过滤

@@ -9,17 +9,15 @@
  * 拿不到 slots 时（老宿主）回退到原来的中心栏面板，不至于整个插件失效。
  */
 import { mountRouterWorkspace } from './workspace-mount.tsx'
-import { RouterSettingsSection } from './settings-section.tsx'
+import { RouterSettingsSection, RouterSettingsSectionIcon } from './settings-section.tsx'
 import { RouterComponentsSection } from './RouterComponentsSection.tsx'
-import { registerSettingsNavIcon } from './settings-nav-icon.ts'
 import { rewriteRouterModelHint } from './model-hint-copy.ts'
 import { LastHitDock } from './LastHitDock.tsx'
 import { ROUTER_API_BASE } from '../shared.ts'
 import './router.css'
 
 /**
- * 设置导航里这一页的显示名。同时是注册 label 和「认领图标」时匹配的文案，
- * 两处必须一致 —— 认领逻辑按可见文案找自己那一行（见 settings-nav-icon.ts）。
+ * 设置导航里这一页的显示名。
  */
 const SECTION_LABEL = '路由'
 
@@ -75,6 +73,16 @@ function mountSettingsSection(ctx: Ctx): (() => void) | undefined {
   }, RouterSettingsSection))
 }
 
+/** Use DSH's official slot for the settings row icon. */
+function mountSettingsSectionIcon(ctx: Ctx): (() => void) | undefined {
+  const slots = ctx.slots
+  if (slots === undefined) return undefined
+  return slots.inject('settings.section.icon', () => slots.register({
+    name: 'settings.section.icon',
+    id: 'dsh-router',
+  }, RouterSettingsSectionIcon))
+}
+
 /**
  * 官方插件页（设置 → 插件）里 dsh-router-core 详情页的「路由组件」一节。
  *
@@ -108,12 +116,14 @@ export function apply(ctx: Ctx): void {
     return
   }
   ctx.effect(() => disposeSettings, 'dsh-router: settings section')
+  const disposeSettingsIcon = mountSettingsSectionIcon(ctx)
+  if (disposeSettingsIcon !== undefined) {
+    ctx.effect(() => disposeSettingsIcon, 'dsh-router: settings section icon')
+  }
   const disposeComponents = mountComponentsSection(ctx)
   if (disposeComponents !== undefined) {
     ctx.effect(() => disposeComponents, 'dsh-router: plugin page components')
   }
-  // 换掉宿主的默认齿轮（契约没有 icon 字段，只能注册后认领自己的行）
-  ctx.effect(() => registerSettingsNavIcon(SECTION_LABEL), 'dsh-router: settings nav icon')
   // 设置-模型 里 Router 卡片的那句死路提示 → 正确说法（同样只能认领后就地改写）
   ctx.effect(() => rewriteRouterModelHint(), 'dsh-router: models provider hint copy')
 }

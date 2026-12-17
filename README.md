@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-router-core"><img src="https://img.shields.io/npm/v/dsh-router-core?style=flat-square&logo=npm&label=npm" alt="npm version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT license"></a>
-  <a href="https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions"><img alt="DSH 0.2.0" src="https://img.shields.io/badge/DSH-0.2.0-4d6bfe?style=flat-square" /></a>
+  <a href="https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions"><img alt="DSH 0.3.0-rc.2+" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-4d6bfe?style=flat-square" /></a>
   <a href="#agent-team-支持"><img alt="Agent Team" src="https://img.shields.io/badge/Agent%20Team-%E2%9C%93-10b981?style=flat-square" /></a>
 </p>
 
@@ -45,14 +45,13 @@ dsh-router 按**会话身份**亲和选号:同会话固定落同一个连接(前
 
 ## 快速安装
 
-需要 **DSH `0.2.0` 及以上**、Node.js `>= 22.13.0`（`node:sqlite` 无需实验性启动参数），以及 `web` profile。0.1.x 宿主不再支持(设置注册、
-tool 消息形态都已按 0.2.0 单面实现)。
+需要 **DSH `0.3.0-rc.2` 及以上**、Node.js `>= 22.13.0`（`node:sqlite` 无需实验性启动参数），以及 `web` profile。低于此版本的宿主不再受支持：插件仍会加载并打印一条告警，但设置卡片、官方设置图标、「最近命中」徽章与工具结果转发会走错路径。
 
 ```bash
-dsh plugin --profile web add https://github.com/DV0RAKIl1/dsh-router-core/releases/download/v0.5.2/dsh-router-core-0.5.2.tgz
+dsh plugin --profile web add https://github.com/DV0RAKIl1/dsh-router-core/releases/download/v0.5.5/dsh-router-core-0.5.5.tgz
 ```
 
-> 此版本化附件已由 `v0.5.2` GitHub Release 工作流生成，可以按上面的命令安装。安装前请下载并核对 `SHA256SUMS` 中对应附件的校验值。这里不再使用 `dsh plugin --profile web add dsh-router-core`：当前无作用域 npm 包名会解析到另一个旧项目；本项目也未将 npm 发布配置为安装渠道。
+> 此版本化附件已由 `v0.5.5` GitHub Release 工作流生成，可以按上面的命令安装。安装前请下载并核对 `SHA256SUMS` 中对应附件的校验值。这里不再使用 `dsh plugin --profile web add dsh-router-core`：当前无作用域 npm 包名会解析到另一个旧项目；本项目也未将 npm 发布配置为安装渠道。
 
 安装后请**重启 `dsh web`**，然后打开设置；**Router** 将显示在 Models 下方。
 
@@ -107,9 +106,7 @@ team 测试就是多个会话交错发请求。dsh-router 原生适配这个场�
 > **加连接**或**限制 team 并发成员数 ≤ 连接数**。详见
 > [`docs/pool-sticky-block.md`](docs/pool-sticky-block.md) §11。
 >
-> 版本适配:插件按 **DSH 0.2.0 单面**实现(0.1.5/0.1.7 的兼容分叉已删除)。跑在
-> 低于 0.2.0 的宿主上仍会加载,但会在宿主日志里打一条警告 —— 那些症状与「插件坏了」
-> 无法区分,所以宁可出声。
+> 版本适配:插件按 **DSH 0.3.0-rc.2 及以上**实现。更早版本不在支持范围内；加载时只会在宿主日志里告警，不会硬拒。
 
 ## 面板(设置 → 路由)
 
@@ -228,6 +225,8 @@ curl -X POST http://localhost:3080/v1/chat/completions \
 
 四个入口共享同一套鉴权(`Authorization: Bearer`)、同一个账号池与组合回退、
 同一份用量统计。换协议只是换入口,不会多一份账号池实现。
+
+单次 `/v1` 请求体上限为 **32 MiB**。Chat 与原生 Responses 的内嵌 base64 图片合计上限为 **6 MiB**；超出时会从请求开头起移除最早的图片，并在原位置放入可见提示文本。远端 URL 与 Responses `file_id` 不携带图片字节，不计入此预算。Anthropic/Gemini 的现有编解码器会丢弃图片块。
 
 **把客户端接过来,只需改一个环境变量**(以 Claude Code 为例):
 
@@ -464,7 +463,7 @@ Anthropic 的工具调用(非流式 `tool_use` 与流式 `content_block_start` +
                  │         parseInbound → 规范请求 → Router.chatCompletions(原样复用)
                  │         → outboundSink 把 Router 写的 OpenAI 形态翻回客户端协议
                  │         (编解码器见 src/protocol/{chat,anthropic,responses,gemini}.ts)
-                 ├─ host-version(src/host-version.ts)  报宿主版本 + 守 0.2.0 版本地板(低于则告警)
+                 ├─ host-version(src/host-version.ts)  报宿主版本 + 守 0.3.0-rc.2 版本地板(低于则告警)
                  ├─ KeysStore(src/keys.ts)              密钥库 + requireApiKey
                  └─ Router(路由器) → suppliers[]
                       ├─ OpenCodeSupplier(lib/suppliers/opencode/index.js) 无账号直连(Zen 免费档,需 CLI 握手)
@@ -512,7 +511,7 @@ Anthropic 的工具调用(非流式 `tool_use` 与流式 `content_block_start` +
 
 ## 前提
 
-- **DSH 版本**:`0.2.0` 及以上(单面支持;低于此版本会在宿主日志里告警);
+- **DSH 版本**:`0.3.0-rc.2` 及以上(单面支持;低于此版本会在宿主日志里告警);
 - 凭证由 dsh-router 核心统一管(SQLite 库 `<dataDir>/auths/credentials.sqlite`);
 - 供应商接入与开发见 [`docs/suppliers.md`](docs/suppliers.md);
 - 重启 DSH 后 `/v1/*` 即生效;面板管理账号、模型与密钥。

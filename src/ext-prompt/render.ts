@@ -51,6 +51,8 @@ export interface PromptExtData {
    * 传输层编码，落盘用裸名，见 sections.ts）。
    */
   sections?: Record<string, boolean>
+  /** User overrides for host section text; untouched sections follow upstream updates. */
+  sectionText?: Record<string, string>
 }
 
 /** 一条分类上用户改过的字段（只记改了的那些）。 */

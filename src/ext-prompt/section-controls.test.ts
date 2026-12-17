@@ -45,7 +45,7 @@ const SAMPLE = [
   { name: 'tool:edit', text: 'edit tool spec' },
 ]
 
-test('★ 段落以 `sec:` 前缀进 controls，带组名、原文、且不可拖不可编辑', () => {
+test('★ 段落以 `sec:` 前缀进 controls，带组名、原文，不可拖；正文可改写、段名锁死', () => {
   const ext = createPromptExt({
     isSystemPromptReady: () => true,
     getSections: () => SAMPLE,
@@ -60,7 +60,40 @@ test('★ 段落以 `sec:` 前缀进 controls，带组名、原文、且不可�
   assert.equal(write.group, '工具说明')
   assert.equal(write.on, true, '默认全开')
   assert.equal(write.sortable, false, '段 id 不在排序落盘范围，可拖就是假交互')
-  assert.notEqual(write.editable, true, '别人的段不给改写入口，只开关')
+  assert.equal(write.editable, true, '宿主段允许单独改写正文（只存覆盖值）')
+  assert.equal(write.titleEditable, false, '段名固定：标题给了改写入口就等于改不回来')
+  assert.equal(write.overridden, false, '默认没改过')
+})
+
+test('★ 宿主段落正文可覆盖并可还原：只存覆盖值，段名不接受改写', () => {
+  const store = fakeStore()
+  const ext = createPromptExt({
+    isSystemPromptReady: () => true,
+    getSections: () => SAMPLE,
+    store,
+  })
+  const id = `${SECTION_CONTROL_PREFIX}tool:write`
+  // 带 title 的一律拒：段名是"还原到宿主原文"的锚点，改了就没得还
+  assert.equal(ext.setControlText!(id, { title: '改名', body: 'x' }), false)
+  // 空正文拒写（写进去等于把这段悄悄关掉）
+  assert.equal(ext.setControlText!(id, { body: '   ' }), false)
+  // 正常改写 ⇒ 覆盖值单独落盘，不碰段开关与分类开关
+  assert.equal(ext.setControlText!(id, { body: 'MY BODY' }), true)
+  assert.deepEqual(store.data()?.sectionText, { 'tool:write': 'MY BODY' })
+  assert.equal(store.data()?.sections, undefined, '改写正文却动了段开关')
+  const row = (ext.controls ?? []).find((c) => c.id === id)!
+  assert.equal(row.overridden, true, '改过后没标 overridden ⇒ 面板上「还原」不可点')
+  assert.equal(row.body, 'MY BODY', '面板要显示覆盖后的正文')
+  // 还原 ⇒ 只删这一个键，回到当前宿主原文
+  assert.equal(ext.resetControlText!(id), true)
+  assert.equal(store.data()?.sectionText, undefined, '还原后仍留着覆盖值')
+  const back = (ext.controls ?? []).find((c) => c.id === id)!
+  assert.equal(back.body, 'write tool spec', '还原后要回到宿主原文')
+  assert.equal(back.overridden, false)
+  // 没改过的段没有"还原"这回事（返回 false ⇒ 核心回 400）
+  assert.equal(ext.resetControlText!(id), false)
+  // 自己的准则段不接受段落改写入口（同一件事不能有两个入口）
+  assert.equal(ext.setControlText!(`${SECTION_CONTROL_PREFIX}${OWN_SECTION_NAME}`, { body: 'x' }), false)
 })
 
 test('准则分类仍在 controls 前列，且**不带** group（页头已是它的组头）', () => {

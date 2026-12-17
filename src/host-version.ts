@@ -5,8 +5,8 @@
  * ## 为什么不再有兼容分叉
  *
  * 原来这里有三处 `>= 0.1.7` 的分叉（设置卡片注册路径、「最近命中」徽章座位、adapter
- * 的工具结果消息形态），彼此独立判断、还容易误判。本插件现已按 **0.2.0 单面**编写，
- * 三处的旧分支全部删除：
+ * 的工具结果消息形态），彼此独立判断、还容易误判。本插件现已按 **0.3.0-rc.2 单面**编写，
+ * 三处的旧分支全部删除（下述两条是在 0.2.0 阶段就删掉的，现在只是历史说明）：
  *
  *   1. 设置卡片：0.1.5 走 `settings.installSection`，0.1.7+ 走导出的 volatile Config。
  *      0.2.0 只有后者 → installSection 分支删除。
@@ -17,10 +17,10 @@
  *
  * ## 为什么仍要读版本
  *
- * 因为**跑在老宿主上必须出声**。删掉分叉不等于「老宿主也能跑」：0.1.x 上本插件会
+ * 因为**低版本宿主必须有明确诊断**。删掉分叉不等于「老宿主也能跑」：0.1.x 上本插件会
  * 静默走错路径（卡片不出、徽章错位、工具结果丢失），而用户看到的现象与「插件坏了」
- * 无法区分。所以这里只保留一个判据 `isHostSupported`（>= 0.2.0），仅用于 apply 时
- * 打一条醒目的警告 —— 不是兼容，是可诊断。
+ * 无法区分。所以这里只保留一个判据 `isHostSupported`（>= 0.3.0-rc.2），供 apply 时
+ * 打一条醒目的警告 —— 包管理器声明也会阻止不兼容宿主装载。
  *
  * 读法：宿主把 profile 目录挂在 `ctx.baseUrl`（见 data-dir.ts）。本插件跑在宿主
  * 进程内，`require.resolve('@deepseek-ai/dsh/package.json', { paths: [profile] })`
@@ -35,34 +35,54 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { profileDirOf } from './data-dir.ts'
 
-/** 版本地板：低于此版本的宿主本插件不再兼容（0.1.5/0.1.6/0.1.7 全部落此下）。 */
-const V0_2_0: readonly number[] = [0, 2, 0]
+/** Version floor: DSH 0.3.0-rc.2 is the first supported host release. */
+interface ParsedVersion {
+  core: readonly number[]
+  prerelease: readonly (number | string)[]
+}
 
-/**
- * 解析并比较 semver（只取前导数字段，预发布标识忽略）。
- * `0.2.0-rc.1` → [0,2,0]，`0.1.7-alpha.2` → [0,1,7]。
- * 返回负数/0/正数，语义同 `<`/`==`/`>`。
- */
-function compareVersion(a: readonly number[], b: readonly number[]): number {
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const x = a[i] ?? 0
-    const y = b[i] ?? 0
+const MINIMUM_HOST_VERSION: ParsedVersion = { core: [0, 3, 0], prerelease: ['rc', 2] }
+
+/** Parse and compare the semver core and prerelease identifiers. */
+function compareVersion(a: ParsedVersion, b: ParsedVersion): number {
+  for (let i = 0; i < Math.max(a.core.length, b.core.length); i++) {
+    const x = a.core[i] ?? 0
+    const y = b.core[i] ?? 0
     if (x !== y) return x - y
+  }
+  if (a.prerelease.length === 0 || b.prerelease.length === 0) {
+    if (a.prerelease.length === b.prerelease.length) return 0
+    return a.prerelease.length === 0 ? 1 : -1
+  }
+  for (let i = 0; i < Math.max(a.prerelease.length, b.prerelease.length); i++) {
+    const x = a.prerelease[i]
+    const y = b.prerelease[i]
+    if (x === undefined || y === undefined) return x === y ? 0 : x === undefined ? -1 : 1
+    if (x === y) continue
+    if (typeof x === 'number' && typeof y === 'string') return -1
+    if (typeof x === 'string' && typeof y === 'number') return 1
+    if (typeof x === 'number' && typeof y === 'number') return x - y
+    return x < y ? -1 : 1
   }
   return 0
 }
 
-/** `0.2.0-rc.1` → [0,2,0]；解析失败返回 null。 */
-function parseVersion(raw: string): number[] | null {
-  const m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(raw.trim())
+/** Parse a host version including prerelease identifiers; malformed versions return null. */
+function parseVersion(raw: string): ParsedVersion | null {
+  const m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(raw.trim())
   if (m === null) return null
-  return [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)]
+  return {
+    core: [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)],
+    prerelease: m[4] === undefined
+      ? []
+      : m[4].split('.').map((part) => /^\d+$/.test(part) ? Number(part) : part),
+  }
 }
 
 /**
  * 探测 profile 里安装的 DSH 宿主版本。
  * @param baseUrl 宿主注入的 profile 锚点（`ctx.baseUrl`）
- * @returns 形如 `0.2.0-rc.1`；读不到返回 undefined
+ * @returns 形如 `0.3.0-rc.2`；读不到返回 undefined
  */
 export function detectHostVersion(baseUrl?: string): string | undefined {
   const profile = profileDirOf(baseUrl)
@@ -86,7 +106,7 @@ export function detectHostVersion(baseUrl?: string): string | undefined {
 }
 
 /**
- * 宿主是否在本插件支持的地板之上（>= 0.2.0）。
+ * 宿主是否在本插件支持的地板之上（>= 0.3.0-rc.2）。
  *
  * **只用于报警，不用于分流** —— 低于地板时插件照常加载，但要在日志里说清「这台宿主
  * 不再兼容、会出现什么症状」，把静默的错变成可查的错。读不到版本 → false（当作
@@ -97,5 +117,5 @@ export function isHostSupported(baseUrl?: string): boolean {
   if (v === undefined) return false
   const parsed = parseVersion(v)
   if (parsed === null) return false
-  return compareVersion(parsed, V0_2_0) >= 0
+  return compareVersion(parsed, MINIMUM_HOST_VERSION) >= 0
 }

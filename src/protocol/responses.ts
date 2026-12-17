@@ -52,7 +52,10 @@ export const responsesCodec: ProtocolCodec = {
     const messages: unknown[] = []
     const instructions = str(body.instructions)
     if (instructions !== undefined) messages.push({ role: 'system', content: instructions })
-    for (const m of arr(body.input) ?? []) messages.push(inputItem(m))
+    for (const m of arr(body.input) ?? []) {
+      const message = inputItem(m)
+      if (message !== undefined) messages.push(message)
+    }
     out.messages = messages
     if (body.max_output_tokens !== undefined) out.max_tokens = body.max_output_tokens
     if (body.temperature !== undefined) out.temperature = body.temperature
